@@ -39,15 +39,15 @@
 
 void DiscordUpdate_BlinkLed(void)
 {
-    InfoLedPattern pattern;
+    MCU_InfoLedPattern pattern;
     memset(&pattern, 0, sizeof(pattern));
 
     // delay = total animation time in 1/16 s (seconds * 0x10).
     // loopDelay = 0xFF: play the pattern only once, then stop.
-    pattern.delay      = DISCORD_LED_BLINK_SECS * 0x10;
-    pattern.smoothing  = 0x5F;
-    pattern.loopDelay  = 0xFF;
-    pattern.blinkSpeed = 0x00;
+    pattern.animation.ticksPerFrame         = DISCORD_LED_BLINK_SECS * 0x10;
+    pattern.animation.frameTransitionDelay  = 0x5F;
+    pattern.animation.numLastFrameRepeats   = 0xFF;
+    pattern.animation._pad                  = 0x00;
 
     // 5 LEDs on, 5 LEDs off, repeated 3 times (total 30 LEDs)
     for(int i = 1; i < 31; i += 10)
