@@ -35,5 +35,4 @@
 
 // Write the main Mii data (0x60 bytes, CRC16 excluded) as lowercase hex into
 // out. out_size must be at least MII_OUT_SIZE.
-// Returns out, or NULL on failure.
-char *mii_get_raw_hex(char *out, size_t out_size);
+Result mii_get_raw_hex(char *out, size_t out_size);

@@ -37,24 +37,24 @@
  * Format reference: https://www.3dbrew.org/wiki/Mii#Mii_format
  */
 
-char *mii_get_raw_hex(char *out, size_t out_size)
+Result mii_get_raw_hex(char *out, size_t out_size)
 {
     CFLStoreData mii;
     Result res;
 
     if (out == NULL || out_size < MII_OUT_SIZE)
-        return NULL;
+        return -1;
 
     // Initialize friend services
     res = frdInit(true);
     if (R_FAILED(res))
-        return NULL;
+        return -2;
 
     res = FRD_GetMyMii(&mii);
     if (R_FAILED(res))
     {
         frdExit();
-        return NULL;
+        return -3;
     }
 
     frdExit();
@@ -67,5 +67,5 @@ char *mii_get_raw_hex(char *out, size_t out_size)
 
     out[(CFLSTORE_SIZE - 2) * 2] = '\0';
 
-    return out;
+    return 0;
 }

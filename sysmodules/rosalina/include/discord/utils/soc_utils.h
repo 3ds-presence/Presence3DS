@@ -24,8 +24,7 @@
  *         reasonable ways as different from the original version.
  */
 
-#ifndef SOC_UTILS_H
-#define SOC_UTILS_H
+#pragma once
 
 #include <3ds.h>
 #include <sys/socket.h>
@@ -49,5 +48,3 @@ const char *soc_errno_str(int err);
 // Same as socSocket(), but reports the reason of a failure
 int soc_socket_ex(int domain, int type, int protocol,
                   int *out_errno, int *out_raw, u32 *out_svcres);
-
-#endif

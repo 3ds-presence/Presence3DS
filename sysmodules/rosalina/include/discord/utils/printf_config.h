@@ -31,8 +31,7 @@
  * All floating-point/exponential/writeback features are disabled to reduce code size.
  */
 
-#ifndef PRINTF_CONFIG_H_
-#define PRINTF_CONFIG_H_
+#pragma once
 
 /* Enable soft aliases so that snprintf() in source code maps to snprintf_() */
 #define PRINTF_ALIAS_STANDARD_FUNCTION_NAMES_SOFT 1
@@ -49,5 +48,3 @@
 
 /* long long is needed for %016llX and %llu */
 #define PRINTF_SUPPORT_LONG_LONG              1
-
-#endif /* PRINTF_CONFIG_H_ */
