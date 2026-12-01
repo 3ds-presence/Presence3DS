@@ -25,104 +25,270 @@
  */
 
 #include <3ds.h>
+#include <stdio.h>
+#include <string.h>
 #include "discord/customRPC/read_memory.h"
+#include "discord/customRPC/memory_config.h"
+#include "discord/discord_log.h"
 #include "csvc.h"
 
 #define DEST_ADDR 0x00100000
+#define PAGE_SIZE 0x1000
+#define PAGE_SLOTS 4
+#define NO_PAGE   0xFFFFFFFF
 
 static Handle g_mappedProcessHandle = 0;
 static u32 g_mappedPid = 0;
-static u32 g_mappedPageStart = 0;
-static u32 g_mappedSize = 0;
-static bool g_isMapped = false;
+static u32 g_slotPage[PAGE_SLOTS] = { NO_PAGE, NO_PAGE, NO_PAGE, NO_PAGE };
+static u8 g_slotNext = 0;
+static bool g_noHandleLogged = false; // 'no process handle' is logged once per open
 
 void CustomRPC_Init(void)
 {
     g_mappedPid = 0;
-    g_isMapped = false;
+    g_noHandleLogged = false;
+    for(u32 i = 0; i < PAGE_SLOTS; i++)
+        g_slotPage[i] = NO_PAGE;
+}
+
+// Local pointer to 'address', mapping its page into a slot first if needed.
+static void *MapAddress(u32 address)
+{
+    u32 page = address & ~(PAGE_SIZE - 1);
+    u32 idx;
+    Result res;
+
+    if(g_mappedProcessHandle == 0)
+    {
+        if(!g_noHandleLogged)
+        {
+            DiscordLog_Printf("[RPC] Chain: no process handle (svcOpenProcess never succeeded)\n");
+            g_noHandleLogged = true;
+        }
+
+        return NULL;
+    }
+
+    for(idx = 0; idx < PAGE_SLOTS; idx++)
+        if(g_slotPage[idx] == page)
+            return (void *)(DEST_ADDR + idx * PAGE_SIZE + (address & (PAGE_SIZE - 1)));
+
+    // A slot can stay busy without us knowing about it (unmap that failed, or
+    // a mapping left by another feature using the same window), so every slot
+    // is tried once instead of losing the whole tick on the first refusal.
+    for(u32 attempt = 0; attempt < PAGE_SLOTS; attempt++)
+    {
+        u32 dest;
+
+        idx = g_slotNext;
+        g_slotNext = (idx + 1) % PAGE_SLOTS;
+        dest = DEST_ADDR + idx * PAGE_SIZE;
+
+        if(g_slotPage[idx] != NO_PAGE) // the destination has to be free to remap
+        {
+            if(R_FAILED(res = svcUnmapProcessMemoryEx(CUR_PROCESS_HANDLE, dest, PAGE_SIZE)))
+                DiscordLog_Printf("[RPC] Unmap slot %lu (%08lX) failed: %08lX\n",
+                                  (unsigned long)idx, (unsigned long)dest, (unsigned long)res);
+
+            g_slotPage[idx] = NO_PAGE;
+        }
+
+        if(R_SUCCEEDED(res = svcMapProcessMemoryEx(CUR_PROCESS_HANDLE, dest, g_mappedProcessHandle,
+                                                   page, PAGE_SIZE, 0)))
+        {
+            g_slotPage[idx] = page;
+            return (void *)(dest + (address & (PAGE_SIZE - 1)));
+        }
+
+        DiscordLog_Printf("[RPC] Map %08lX -> slot %lu (%08lX) failed: %08lX (pid %lu)\n",
+                          (unsigned long)page, (unsigned long)idx, (unsigned long)dest,
+                          (unsigned long)res, (unsigned long)g_mappedPid);
+
+        // Only meaningful when the destination is not free (someone holds it).
+        MemInfo memInfo;
+        PageInfo pageInfo;
+        if(R_SUCCEEDED(svcQueryMemory(&memInfo, &pageInfo, dest)) && memInfo.state != MEMSTATE_FREE)
+            DiscordLog_Printf("[RPC]   dest busy: state %d perm %08lX base %08lX size %08lX\n",
+                              (int)memInfo.state, (unsigned long)memInfo.perm,
+                              (unsigned long)memInfo.base_addr, (unsigned long)memInfo.size);
+    }
+
+    return NULL;
 }
 
 bool CustomRPC_MapPage(u32 pid)
 {
-    if(g_isMapped)
+    Result res;
+
+    if(g_mappedProcessHandle != 0)
         CustomRPC_UnmapPage();
 
-    if(R_FAILED(svcOpenProcess(&g_mappedProcessHandle, pid)))
-        return false;
-
-    // Get full code region info
-    s64 textSize, rodataSize, dataSize, startAddr;
-    svcGetProcessInfo(&textSize, g_mappedProcessHandle, 0x10002);
-    svcGetProcessInfo(&rodataSize, g_mappedProcessHandle, 0x10003);
-    svcGetProcessInfo(&dataSize, g_mappedProcessHandle, 0x10004);
-    svcGetProcessInfo(&startAddr, g_mappedProcessHandle, 0x10005);
-
-    u32 codeStartAddress = (u32)startAddr;
-    u32 codeTotalSize = (u32)(textSize + rodataSize + dataSize);
-
-    Result res = svcMapProcessMemoryEx(CUR_PROCESS_HANDLE, DEST_ADDR,
-                                        g_mappedProcessHandle, codeStartAddress,
-                                        codeTotalSize, 0);
-    if(R_SUCCEEDED(res))
+    if(R_FAILED(res = svcOpenProcess(&g_mappedProcessHandle, pid)))
     {
-        g_mappedPid = pid;
-        g_mappedPageStart = codeStartAddress;
-        g_mappedSize = codeTotalSize;
-        g_isMapped = true;
-        return true;
+        g_mappedProcessHandle = 0;
+        DiscordLog_Printf("[RPC] svcOpenProcess(%lu) failed: %08lX\n", (unsigned long)pid,
+                          (unsigned long)res);
+        return false;
     }
 
-    svcCloseHandle(g_mappedProcessHandle);
-    return false;
+    g_mappedPid = pid;
+    g_noHandleLogged = false;
+
+    DiscordLog_Printf("[RPC] Opened pid %lu\n", (unsigned long)g_mappedPid);
+
+    return true;
 }
 
 void CustomRPC_UnmapPage(void)
 {
-    if(!g_isMapped)
-        return;
+    for(u32 i = 0; i < PAGE_SLOTS; i++)
+    {
+        if(g_slotPage[i] != NO_PAGE)
+        {
+            u32 dest = DEST_ADDR + i * PAGE_SIZE;
+            Result res = svcUnmapProcessMemoryEx(CUR_PROCESS_HANDLE, dest, PAGE_SIZE);
 
-    svcUnmapProcessMemoryEx(CUR_PROCESS_HANDLE, DEST_ADDR, g_mappedSize);
-    svcCloseHandle(g_mappedProcessHandle);
+            if(R_FAILED(res))
+                DiscordLog_Printf("[RPC] Unmap slot %lu (%08lX) failed: %08lX\n",
+                                  (unsigned long)i, (unsigned long)dest, (unsigned long)res);
+
+            g_slotPage[i] = NO_PAGE;
+        }
+    }
+
+    if(g_mappedProcessHandle != 0)
+        svcCloseHandle(g_mappedProcessHandle);
+
+    g_mappedProcessHandle = 0;
     g_mappedPid = 0;
-    g_isMapped = false;
+}
+
+// Copy 'size' bytes from the target, page by page.
+static bool ReadRaw(u32 address, void *out, u32 size)
+{
+    u8 *dst = out;
+
+    for(u32 done = 0; done < size; )
+    {
+        u32 chunk = PAGE_SIZE - ((address + done) & (PAGE_SIZE - 1));
+        void *src = MapAddress(address + done);
+
+        if(src == NULL)
+            return false;
+
+        if(chunk > size - done)
+            chunk = size - done;
+
+        memcpy(dst + done, src, chunk);
+        done += chunk;
+    }
+
+    return true;
 }
 
 u8 CustomRPC_ReadByte(u32 address)
 {
-    if(!g_isMapped)
-        return 0;
-
-    u32 offset = address - g_mappedPageStart;
-    if(offset >= g_mappedSize)
-        return 0;
-
-    return *(volatile u8*)(DEST_ADDR + offset);
+    u8 val = 0;
+    ReadRaw(address, &val, sizeof(val));
+    return val;
 }
 
 u16 CustomRPC_ReadHalfWord(u32 address)
 {
-    if(!g_isMapped)
-        return 0;
-
-    u32 offset = address - g_mappedPageStart;
-    if(offset + sizeof(u16) > g_mappedSize)
-        return 0;
-
-    return *(volatile u16*)(DEST_ADDR + offset);
+    u16 val = 0;
+    ReadRaw(address, &val, sizeof(val));
+    return val;
 }
 
 u32 CustomRPC_ReadWord(u32 address)
 {
-    if(!g_isMapped)
-        return 0;
-
-    u32 offset = address - g_mappedPageStart;
-    if(offset + sizeof(u32) > g_mappedSize)
-        return 0;
-
-    return *(volatile u32*)(DEST_ADDR + offset);
+    u32 val = 0;
+    ReadRaw(address, &val, sizeof(val));
+    return val;
 }
 
+// "read failed at 1503FC2C (step 2/3) 0FFFF21C=1503FAA4": the values already
+// read tell a stale/garbage pointer apart from an object that isn't built yet.
+static void LogChainFailure(const char *reason, u32 address, u8 step, u8 total,
+                            const u32 *addrs, const u32 *vals, u8 count)
+{
+    char buf[160];
+    int n = snprintf(buf, sizeof(buf), "[RPC] Chain: %s at %08lX (step %u/%u)",
+                     reason, (unsigned long)address, step, total);
+
+    for(u8 i = 0; i < count && n >= 0 && n < (int)sizeof(buf) - 1; i++)
+        n += snprintf(buf + n, sizeof(buf) - n, " %08lX=%08lX",
+                      (unsigned long)addrs[i], (unsigned long)vals[i]);
+
+    DiscordLog_Printf("%s\n", buf);
+}
+
+u32 CustomRPC_ResolvePointerChain(u32 address, const u32 *offsets, u8 offset_count)
+{
+    u32 addrs[CUSTOMRPC_MAX_CHAIN + 1];
+    u32 vals[CUSTOMRPC_MAX_CHAIN + 1];
+    u8 steps = 0;
+
+    if(address == 0 || offset_count == 0)
+        return address;
+
+    for(u8 i = 0; i <= offset_count; i++)
+    {
+        u32 next = 0;
+
+        if(i > 0)
+            address += offsets[i - 1];
+
+        addrs[steps] = address;
+
+        // Failed read or null pointer: the chain is dead, don't follow it.
+        if(!ReadRaw(address, &next, sizeof(next)))
+        {
+            LogChainFailure("read failed", address, i + 1, offset_count + 1, addrs, vals, steps);
+            return 0;
+        }
+
+        if(next == 0)
+        {
+            LogChainFailure("null pointer", address, i + 1, offset_count + 1, addrs, vals, steps);
+            return 0;
+        }
+
+        vals[steps++] = next;
+        address = next;
+    }
+
+    return address;
+}
+
+bool CustomRPC_ReadString(u32 address, char *out, u32 size)
+{
+    u32 len = size - 1;
+    bool ok;
+
+    if(size < 2 || address == 0)
+        return false;
+
+    ok = ReadRaw(address, out, len);
+
+    // A string ending right before an unmapped page would fail as a block:
+    // read it byte by byte instead.
+    if(!ok)
+    {
+        for(len = 0; len < size - 1 && ReadRaw(address + len, out + len, 1) && out[len] != '\0'; len++);
+    }
+
+    out[len] = '\0';
+
+    for(u32 i = 0; i < len && out[i] != '\0'; i++)
+    {
+        u8 c = (u8)out[i];
+        if(c < 0x20 || c > 0x7E)
+            out[i] = '?';
+    }
+
+    return ok || len > 0;
+}
 
 u32 CustomRPC_GetMappedPid(void)
 {

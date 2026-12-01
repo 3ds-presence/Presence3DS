@@ -31,7 +31,14 @@
 void CustomRPC_Init(void);
 bool CustomRPC_MapPage(u32 pid);
 void CustomRPC_UnmapPage(void);
+u32 CustomRPC_GetMappedPid(void);
+
 u8 CustomRPC_ReadByte(u32 address);
 u16 CustomRPC_ReadHalfWord(u32 address);
 u32 CustomRPC_ReadWord(u32 address);
-u32 CustomRPC_GetMappedPid(void);
+bool CustomRPC_ReadString(u32 address, char *out, u32 size);
+
+// Follow a pointer chain
+// Returns the final pointer, or 0 on a failed read or a null pointer.
+u32 CustomRPC_ResolvePointerChain(u32 address, const u32 *offsets, u8 offset_count);
+

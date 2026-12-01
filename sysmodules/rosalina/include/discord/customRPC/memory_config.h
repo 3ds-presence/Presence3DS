@@ -31,8 +31,12 @@
 
 #define CUSTOMRPC_MAX_ENTRIES  32
 #define CUSTOMRPC_EXTRA_SIZE   1024
+#define CUSTOMRPC_MAX_CHAIN    8   // max '+offset' in a pointer chain
+#define CUSTOMRPC_STRING_SIZE  64  // 's' reads (and sends) at most 63 chars
 
-// Load config entries from a server-provided string ("AAAAAAAAx,...").
+// Load config entries from a server-provided string, separated by ',' or
+// whitespace: "AAAAAAAAx" (direct) or e.g. "0FFFF21C+188+18A0+8s" (pointer
+// chain: each '+OFF' adds the offset then dereferences, 's' = 63-char string).
 // Marks the title as tried even when no valid entry is found (e.g. "-").
 bool CustomRPC_LoadConfigFromString(u64 titleId, const char *data);
 bool CustomRPC_HasConfig(void);
