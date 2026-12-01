@@ -249,6 +249,8 @@ static ActivityResult run_activity_loop(void)
     u8 prev_hash[32];
     memset(prev_hash, 0, sizeof(prev_hash));
 
+    discord_activity_reset_play_time_cache();
+
     while(!g_shouldStop)
     {
         char data[5500];
@@ -330,11 +332,19 @@ static ActivityResult run_activity_loop(void)
                 FS_ProgramInfo programInfo;
                 u32 pid;
                 u32 launchFlags;
+                u64 running_tid = 0;
+
                 if(R_FAILED(PMDBG_GetCurrentAppInfo(&programInfo, &pid, &launchFlags)))
                 {
                     CustomRPC_UnmapPage();
                     CustomRPC_ClearConfig();
                 }
+                else
+                {
+                    running_tid = programInfo.programId;
+                }
+
+                discord_activity_note_running_title(running_tid);
             }
         }
     }

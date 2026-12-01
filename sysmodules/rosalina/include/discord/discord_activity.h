@@ -38,3 +38,6 @@ int discord_activity_tick(char *buffer, size_t buffer_size);
 // the CustomRPC memory values.
 void create_activity_string(char* buffer, size_t buffer_size,
                             u64 tid, FS_MediaType mediaType, u32 pid);
+
+void discord_activity_note_running_title(u64 tid);
+void discord_activity_reset_play_time_cache(void);

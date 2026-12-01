@@ -29,6 +29,7 @@
 #include <string.h>
 #include "discord/utils/printf.h"
 #include "discord/utils/discord_util.h"
+#include "discord/utils/play_time_utils.h"
 
 #include "discord/discord_activity.h"
 #include "discord/discord_log.h"
@@ -283,6 +284,39 @@ int discord_activity_tick(char *buffer, size_t buffer_size)
     return 0;
 }
 
+static u64 g_play_time_tid;
+static u32 g_play_time_minutes;
+static PlayHistoryRingState g_play_time_ring_state = PLAY_HISTORY_UNKNOWN;
+static bool g_play_time_valid = false;
+
+static u32 play_minutes_for_title(u64 tid, PlayHistoryRingState *play_state_out)
+{
+    if(!g_play_time_valid || g_play_time_tid != tid)
+    {
+        g_play_time_minutes = get_play_time_minutes(tid);
+        g_play_time_ring_state = get_play_history_ring_state();
+        g_play_time_tid = tid;
+        g_play_time_valid = true;
+
+        DiscordLog_Printf("[DBG] Play time for %016llX: %u minutes (ring state %d)\n",
+                          tid, g_play_time_minutes, g_play_time_ring_state);
+    }
+
+    *play_state_out = g_play_time_ring_state;
+    return g_play_time_minutes;
+}
+
+void discord_activity_note_running_title(u64 tid)
+{
+    if(g_play_time_valid && tid != g_play_time_tid)
+        g_play_time_valid = false;
+}
+
+void discord_activity_reset_play_time_cache(void)
+{
+    g_play_time_valid = false;
+}
+
 // Builds the activity string from the given title (SMDH name/publisher) and
 // the CustomRPC memory values. Does no network I/O.
 void create_activity_string(char* buffer, size_t buffer_size, u64 tid, FS_MediaType mediaType, u32 currentPid) {
@@ -293,6 +327,8 @@ void create_activity_string(char* buffer, size_t buffer_size, u64 tid, FS_MediaT
     char pub_enc[768] = "";
     char extra_buf[CUSTOMRPC_EXTRA_SIZE + 1] = "";
     char extra_enc[CUSTOMRPC_EXTRA_SIZE * 3] = "";
+    u32 play_minutes = 0;
+    PlayHistoryRingState play_state = PLAY_HISTORY_UNKNOWN;
 
     if(tid != 0)
     {
@@ -309,6 +345,8 @@ void create_activity_string(char* buffer, size_t buffer_size, u64 tid, FS_MediaT
         {
             DiscordLog_Printf("[DBG] Could not read SMDH for %016llX\n", tid);
         }
+
+        play_minutes = play_minutes_for_title(tid, &play_state);
 
         if(CustomRPC_GetMappedPid() != currentPid)
         {
@@ -329,6 +367,7 @@ void create_activity_string(char* buffer, size_t buffer_size, u64 tid, FS_MediaT
         snprintf(titleid, sizeof(titleid), "0000000000000000");
         snprintf(name, sizeof(name), "Home Menu");
         snprintf(publisher, sizeof(publisher), "Nintendo");
+        g_play_time_valid = false;
         CustomRPC_UnmapPage();
         CustomRPC_ClearConfig();
     }
@@ -339,6 +378,16 @@ void create_activity_string(char* buffer, size_t buffer_size, u64 tid, FS_MediaT
 
     snprintf(buffer, buffer_size, "titleid=%s&name=%s&publisher=%s",
              titleid, name_enc, pub_enc);
+
+    if(tid != 0)
+    {
+        DiscordLog_Printf("[DBG] Play time for %016llX: %lu minutes (ring state %d)\n",
+                        tid, play_minutes, play_state);
+    
+        snprintf(buffer + strlen(buffer), buffer_size - strlen(buffer),
+                 "&playtime=%lX&playstate=%d",
+                 (unsigned long)play_minutes, (int)play_state);
+    }
 
     // Append CustomRPC extra data if present
     if(extra_buf[0])
