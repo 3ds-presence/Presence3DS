@@ -36,11 +36,12 @@
 // key (config file), label (menu), type, default value, max value.
 // Empty label means the preference is hidden in the menu.
 const UserPrefMeta g_user_prefs[PREFS_COUNT] = {
+    [PREFS_AUTO_START]         = { "AUTO_START_AT_BOOT", "Auto-start at boot",            PREF_BOOL, 0, 0 },
     [PREFS_HIDE_MII]           = { "HIDE_MII",           "Hide Mii in Presence",          PREF_BOOL, 0, 0 },
     [PREFS_HIDE_HOME]          = { "HIDE_HOME",          "Hide Home activity",            PREF_BOOL, 0, 0 },
-    [PREFS_AUTO_START]         = { "AUTO_START_AT_BOOT", "Auto-start at boot",            PREF_BOOL, 0, 0 },
-    [PREFS_DISABLE_UPDATE_LED] = { "DISABLE_UPDATE_LED", "Disable LED blink on update",   PREF_BOOL, 0, 0 },
+    [PREFS_HIDE_PLAY_TIME]     = { "HIDE_PLAY_TIME",     "Hide total play time",          PREF_BOOL, 0, 0 },
     [PREFS_DISABLE_CUSTOMRPC]  = { "DISABLE_CUSTOMRPC",  "Disable displaying game state", PREF_BOOL, 0, 0 },
+    [PREFS_DISABLE_UPDATE_LED] = { "DISABLE_UPDATE_LED", "Disable LED blink on update",   PREF_BOOL, 0, 0 },
     [PREFS_ALLOW_UNSAFE]       = { "ALLOW_UNSAFE",       "",                              PREF_BOOL, 0, 0 },
     [PREFS_RPC_LANGUAGE]       = { "RPC_LANGUAGE",       "",                              PREF_INT,  RPC_LANGUAGE_AUTO, RPC_LANGUAGE_MAX },
 };

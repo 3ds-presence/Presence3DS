@@ -40,12 +40,13 @@
 
 // Identifier for each user preference (also used as index into g_user_prefs)
 typedef enum {
+    PREFS_AUTO_START,
     PREFS_HIDE_MII,
     PREFS_HIDE_HOME,
-    PREFS_AUTO_START,
+    PREFS_HIDE_PLAY_TIME,
+    PREFS_DISABLE_CUSTOMRPC,
     PREFS_DISABLE_UPDATE_LED,
     PREFS_ALLOW_UNSAFE,
-    PREFS_DISABLE_CUSTOMRPC,
     PREFS_RPC_LANGUAGE,
     PREFS_COUNT
 } UserPrefId;

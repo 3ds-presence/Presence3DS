@@ -346,8 +346,6 @@ void create_activity_string(char* buffer, size_t buffer_size, u64 tid, FS_MediaT
             DiscordLog_Printf("[DBG] Could not read SMDH for %016llX\n", tid);
         }
 
-        play_minutes = play_minutes_for_title(tid, &play_state);
-
         if(CustomRPC_GetMappedPid() != currentPid)
         {
             CustomRPC_UnmapPage();
@@ -367,7 +365,6 @@ void create_activity_string(char* buffer, size_t buffer_size, u64 tid, FS_MediaT
         snprintf(titleid, sizeof(titleid), "0000000000000000");
         snprintf(name, sizeof(name), "Home Menu");
         snprintf(publisher, sizeof(publisher), "Nintendo");
-        g_play_time_valid = false;
         CustomRPC_UnmapPage();
         CustomRPC_ClearConfig();
     }
@@ -379,14 +376,20 @@ void create_activity_string(char* buffer, size_t buffer_size, u64 tid, FS_MediaT
     snprintf(buffer, buffer_size, "titleid=%s&name=%s&publisher=%s",
              titleid, name_enc, pub_enc);
 
-    if(tid != 0)
+    if(!g_pref_values[PREFS_HIDE_PLAY_TIME] && tid != 0)
     {
+        play_minutes = play_minutes_for_title(tid, &play_state);
+
         DiscordLog_Printf("[DBG] Play time for %016llX: %lu minutes (ring state %d)\n",
-                        tid, play_minutes, play_state);
-    
+                          tid, play_minutes, play_state);
+
         snprintf(buffer + strlen(buffer), buffer_size - strlen(buffer),
                  "&playtime=%lX&playstate=%d",
                  (unsigned long)play_minutes, (int)play_state);
+    }
+    else
+    {
+        discord_activity_reset_play_time_cache();
     }
 
     // Append CustomRPC extra data if present
