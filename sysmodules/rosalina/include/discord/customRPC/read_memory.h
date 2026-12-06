@@ -39,6 +39,6 @@ u32 CustomRPC_ReadWord(u32 address);
 bool CustomRPC_ReadString(u32 address, char *out, u32 size);
 
 // Follow a pointer chain
-// Returns the final pointer, or 0 on a failed read or a null pointer.
+// Returns the final address, or 0 on a failed read or a null pointer.
 u32 CustomRPC_ResolvePointerChain(u32 address, const u32 *offsets, u8 offset_count);
 

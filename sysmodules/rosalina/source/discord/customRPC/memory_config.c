@@ -25,7 +25,6 @@
  */
 
 #include <string.h>
-#include <stdlib.h>
 #include <3ds.h>
 #include "discord/utils/printf.h"
 #include "discord/customRPC/memory_config.h"
@@ -35,8 +34,8 @@
 typedef struct
 {
     u32 address;
-    u32 offsets[CUSTOMRPC_MAX_CHAIN]; // '+off' pointer dereferences
-    u8 offset_count;                  // 0 = direct read at address
+    u32 offsets[CUSTOMRPC_MAX_CHAIN]; // '+off' pointer chain steps
+    u8 offset_count;
     char type; // 'b', 'h', 'w' or 's'
 } AddressEntry;
 
@@ -45,48 +44,79 @@ static int g_entry_count;
 static u64 g_loaded_titleid; // 0 = no config loaded for current title
 static bool g_tried;         // true if we already attempted to load for this titleId
 
-// Parse one entry: "AAAAAAAAx" (direct read) or "AAAAAAAA+188+18A0+8s".
-static bool parse_entry(const char *token, AddressEntry *entry)
+static bool is_type_letter(char c)
 {
-    char *p;
-    u32 address = (u32)strtoul(token, &p, 16); // must be exactly 8 hex digits
+    return c == 'b' || c == 'h' || c == 'w' || c == 's';
+}
 
-    if(p != token + 8 || address == 0)
+static bool parse_hex_digit(char c, u32 *value)
+{
+    if(c >= '0' && c <= '9')
+        *value = (u32)(c - '0');
+    else if(c >= 'A' && c <= 'F')
+        *value = (u32)(c - 'A' + 10);
+    else
         return false;
 
-    entry->address = address;
+    return true;
+}
+
+// Parse one entry: "AAAAAAAA[+OFFSET...][b|h|w|s]".
+static bool parse_entry(const char *token, AddressEntry *entry)
+{
+    const char *p = token;
+
+    entry->address = 0;
     entry->offset_count = 0;
+    entry->type = 'w';
+
+    for(u32 i = 0; i < 8; i++)
+    {
+        u32 digit;
+
+        if(!parse_hex_digit(*p, &digit))
+            return false;
+
+        entry->address = (entry->address << 4) | digit;
+        p++;
+    }
+
+    if(entry->address == 0)
+        return false;
 
     while(*p == '+')
     {
-        char *next;
-        u32 offset;
+        u32 offset = 0;
+        u32 digits = 0;
 
         if(entry->offset_count >= CUSTOMRPC_MAX_CHAIN)
             return false;
 
-        offset = (u32)strtoul(p + 1, &next, 16);
-        if(next == p + 1) // '+' without any hex digit
+        p++;
+
+        u32 digit;
+        while(parse_hex_digit(*p, &digit))
+        {
+            if(digits >= 8)
+                return false;
+            offset = (offset << 4) | digit;
+            digits++;
+            p++;
+        }
+        if(digits == 0) // '+' without any hex digit
             return false;
 
         entry->offsets[entry->offset_count++] = offset;
-        p = next;
     }
 
     if(*p == '\0') // a chain without a type letter reads a word
-    {
-        entry->type = 'w';
         return entry->offset_count > 0;
-    }
 
-    if(p[1] != '\0')
+    if(p[1] != '\0' || !is_type_letter(*p))
         return false;
 
     entry->type = *p;
-    if(entry->offset_count > 0)
-        return entry->type == 'b' || entry->type == 'h' || entry->type == 'w' || entry->type == 's';
-
-    return entry->type == 'b' || entry->type == 'h' || entry->type == 'w';
+    return true;
 }
 
 // Parse entries separated by ',' or whitespace into g_entries. buf is modified
@@ -103,7 +133,6 @@ static void parse_entries(char *buf)
             DiscordLog_Printf("[RPC] Invalid entry: %s\n", token);
             continue;
         }
-
         g_entry_count++;
     }
 }
@@ -173,15 +202,13 @@ void CustomRPC_BuildExtraString(char *extra_out, size_t extra_size)
         for (u8 k = 0; k < entry->offset_count; k++)
             spec_len += snprintf(spec + spec_len, sizeof(spec) - (size_t)spec_len,
                                  "+%lX", (unsigned long)entry->offsets[k]);
-        if (entry->offset_count > 0)
-            snprintf(spec + spec_len, sizeof(spec) - (size_t)spec_len, "%c", entry->type);
 
         u32 addr = CustomRPC_ResolvePointerChain(entry->address, entry->offsets,
                                                  entry->offset_count);
         if (addr == 0) // null pointer in the chain: drop the entry
             continue;
 
-        DiscordLog_Printf("[RPC] %s -> %08lX\n", spec, (unsigned long)addr);
+        DiscordLog_Printf("[RPC] %s%c -> %08lX\n", spec, entry->type, (unsigned long)addr);
 
         u64 val = 0;
         const char *fmt;
@@ -215,7 +242,8 @@ void CustomRPC_BuildExtraString(char *extra_out, size_t extra_size)
                    : snprintf(item, sizeof(item), fmt, spec, (unsigned long)val);
         int sep = pos > 0 ? 1 : 0;
 
-        if (needed < 0 || pos + sep + needed >= (int)extra_size)
+        if (needed < 0 || needed >= (int)sizeof(item) ||
+            pos + sep + needed >= (int)extra_size)
         {
             DiscordLog_Printf("[RPC] Extra full, dropped from entry %d (%s)\n", i, spec);
             break;

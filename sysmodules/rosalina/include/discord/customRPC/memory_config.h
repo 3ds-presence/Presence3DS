@@ -35,8 +35,18 @@
 #define CUSTOMRPC_STRING_SIZE  64  // 's' reads (and sends) at most 63 chars
 
 // Load config entries from a server-provided string, separated by ',' or
-// whitespace: "AAAAAAAAx" (direct) or e.g. "0FFFF21C+188+18A0+8s" (pointer
-// chain: each '+OFF' adds the offset then dereferences, 's' = 63-char string).
+// whitespace: "AAAAAAAA[+OFFSET...][b|h|w|s]".
+//
+// The address holds the first pointer of the chain. Each '+OFFSET' adds the
+// offset to the current pointer and every offset except the last one is
+// dereferenced, so the last offset points at the value itself:
+//   0FFFF21C+188+18A0+8s -> string at (*(*(*(0FFFF21C) + 188) + 18A0)) + 8
+//   0065C9A8+F4+1D4w     -> word at (*(*(0065C9A8) + F4)) + 1D4
+// Add a final '+0' to dereference the last pointer too:
+//   14000188+18C8+0s     -> string at *(*(14000188) + 18C8)
+// Without an offset the value is read at the address itself. Without a type
+// letter a word is read. Offsets are uppercase hex ('+1DCb' is the byte at
+// 0x1DC, not the word at 0x1DCB); 's' reads a 63-character string.
 // Marks the title as tried even when no valid entry is found (e.g. "-").
 bool CustomRPC_LoadConfigFromString(u64 titleId, const char *data);
 bool CustomRPC_HasConfig(void);
