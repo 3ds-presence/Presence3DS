@@ -15,6 +15,7 @@ The 3DS sends to the 3DS Presence server the following information:
 Optionally: 
 - Main Mii information (the one shown in Mii Plaza or Friends List)
 - Extra information about the game
+- Your total playtime in the game
 
 ## Features
 This fork adds a new menu to the Luma3DS Rosalina menu (default hotkey to access this menu is <kbd>L+Down+Select</kbd>).
@@ -33,10 +34,12 @@ You can connect to the official 3DS Presence server, or to your own server if yo
 
 ### Current settings:
 #### Preference settings
+- `Auto-Start at boot`: If enabled, the connection to the 3DS Presence server will be automatically started when the 3DS is booted.
 - `Hide Mii in Presence`: If enabled, the Mii information will not be sent to the 3DS Presence server.
 - `Hide Home activity`: If enabled, the home menu activity will not be sent to the 3DS Presence server (no presence will be shown on your Discord status when on the home menu).
-- `Auto-Start at boot`: If enabled, the connection to the 3DS Presence server will be automatically started when the 3DS is booted.
+- `Hide total playtime`: If enabled, the total playtime in the game will not be sent to the 3DS Presence server.
 - `Disable displaying game state`: If enabled, the extra information about the game state (like level, score, etc) will not be sent to the 3DS Presence server.
+- `Disable LED blink on update`: Disables the LED blink when a new version of Presence3DS is available. 
 
 #### RPC Language settings
 - `RPC Language`: menu used to choose the language of the game name sent to Discord (console language by default).
